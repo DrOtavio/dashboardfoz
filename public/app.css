@@ -266,3 +266,25 @@ input::placeholder {color:#7b9c87}
  .clone-amount{font-size:11px}
  .clone-controls{padding:0 12px 10px}
 }
+
+/* FinancePY v10 — completar meses existentes, sem duplicar lançamentos */
+.clone-option.clone-existing{opacity:.58;cursor:default;background:#14271f}
+.clone-option.clone-existing:hover{background:#14271f}
+.clone-option input[type="checkbox"]:disabled{cursor:not-allowed;opacity:.45}
+.clone-already{display:block;margin-top:3px;font-size:10px;font-weight:650;color:#8fae9d}
+.clone-picker-head{min-width:0}
+.clone-picker-head>div{min-width:0}
+.clone-picker-head p{overflow-wrap:anywhere}
+.complete-month-btn{border-color:#3c6b53;color:#bdedce;background:linear-gradient(115deg,#173e2b,#193527)}
+.complete-month-btn:hover{background:#24523a}
+.complete-month-btn .ui-icon{width:16px;height:16px}
+#cloneAvulsaBtn{white-space:nowrap}
+@media(max-width:860px){.period-actions{flex-wrap:wrap}}
+@media(max-width:630px){
+ .period-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;gap:8px}
+ .period-actions .soft-btn{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;padding:9px 6px;min-width:0}
+ .period-actions .small-pill{grid-column:1/-1;justify-self:start}
+ .modal-actions #cloneAvulsaBtn{flex:1}
+ .modal-actions #cloneSubmitBtn{flex:1}
+ .clone-picker-head{flex-wrap:wrap;gap:7px}
+}

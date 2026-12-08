@@ -30,7 +30,7 @@ function sanitize(input){
    if(!r || typeof r!=='object')return null;
    const total=Math.max(0,round(r.total)),otavio=Math.max(0,round(r.otavio)),giu=Math.max(0,round(r.giu));
    const validStatus=s=>['pago','pendente','atrasado','cancelado','isento'].includes(s)?s:'pendente';
-   return {id:String(r.id||`${key}-${i}-${crypto.randomUUID?.()||i}`),name:String(r.name||'Despesa').slice(0,150),day:Number(r.day)>=1&&Number(r.day)<=31?Math.trunc(Number(r.day)):0,dayLabel:String(r.dayLabel||'').slice(0,20),total,otavio,giu,statusOtavio:otavio?validStatus(r.statusOtavio):'isento',statusGiu:giu?validStatus(r.statusGiu):'isento',payment:String(r.payment||'').slice(0,200),note:String(r.note||'').slice(0,300),recurring:Boolean(r.recurring),inferredTotal:Boolean(r.inferredTotal),sourceSheet:String(r.sourceSheet||'').slice(0,30)};
+   return {id:String(r.id||`${key}-${i}-${crypto.randomUUID?.()||i}`),name:String(r.name||'Despesa').slice(0,150),day:Number(r.day)>=1&&Number(r.day)<=31?Math.trunc(Number(r.day)):0,dayLabel:String(r.dayLabel||'').slice(0,20),total,otavio,giu,statusOtavio:otavio?validStatus(r.statusOtavio):'isento',statusGiu:giu?validStatus(r.statusGiu):'isento',payment:String(r.payment||'').slice(0,200),note:String(r.note||'').slice(0,300),recurring:Boolean(r.recurring),inferredTotal:Boolean(r.inferredTotal),sourceSheet:String(r.sourceSheet||'').slice(0,30),originMonth:String(r.originMonth||'').slice(0,7),originId:String(r.originId||'').slice(0,200)};
   }).filter(Boolean);totalRows+=output.months[key].length;
  }
  if(totalRows>6000)throw Error('Arquivo com registros demais.');
@@ -86,7 +86,7 @@ function setView(target){view=target;for(const b of document.querySelectorAll('[
 function getMetric(rows){let total=0,ot=0,gi=0,paid=0,pending=0,paidOt=0,paidGi=0,warnings=0;for(const r of rows){total+=r.total;ot+=r.otavio;gi+=r.giu;const po=r.statusOtavio==='pago'?r.otavio:0,pg=r.statusGiu==='pago'?r.giu:0;paid+=po+pg;paidOt+=po;paidGi+=pg;pending+=(r.statusOtavio==='pendente'||r.statusOtavio==='atrasado'?r.otavio:0)+(r.statusGiu==='pendente'||r.statusGiu==='atrasado'?r.giu:0);if(Math.abs(cents(r.total)-cents(r.otavio)-cents(r.giu))>2)warnings++}return{total:round(total),ot:round(ot),gi:round(gi),paid:round(paid),pending:round(pending),paidOt:round(paidOt),paidGi:round(paidGi),warnings}}
 function render(){
  ensureSelectionMonth();
- $('displayMonth').textContent=dateLabel(currentMonth);$('monthIndicator').textContent=`${getRows().length} despesas`;
+ $('displayMonth').textContent=dateLabel(currentMonth);$('monthIndicator').textContent=`${getRows().length} despesas`;$('completeMonthBtn').classList.toggle('hidden',!Object.hasOwn(data.months,currentMonth));
  if(view==='dashboard')renderDashboard(); if(view==='contas')renderAccounts();if(view==='historico')renderHistory();
 }
 function nearestPending(rows){const pending=rows.filter(r=>r.day>0&&((r.otavio>0&&['pendente','atrasado'].includes(r.statusOtavio))||(r.giu>0&&['pendente','atrasado'].includes(r.statusGiu))));if(!pending.length)return null;const [year,month]=currentMonth.split('-').map(Number);const current=dateKey(today.getFullYear(),today.getMonth()+1);pending.sort((a,b)=>a.day-b.day);if(currentMonth===current)return pending.find(r=>r.day>=today.getDate())||pending[0];return pending[0]}
@@ -154,9 +154,11 @@ function syncShare(changed){const total=Math.max(0,cents($('itemTotal').value)),
 function onTotalChange(){const newTotal=Math.max(0,cents($('itemTotal').value));const oldTotal=cents($('itemOtavio').value)+cents($('itemGiu').value);const prevOt=cents($('itemOtavio').value);let ot;if(oldTotal<=0)ot=Math.floor(newTotal/2);else if(prevOt<=0)ot=0;else if(prevOt===oldTotal)ot=newTotal;else ot=Math.round(newTotal*prevOt/oldTotal);$('itemOtavio').value=(ot/100).toFixed(2);$('itemGiu').value=((newTotal-ot)/100).toFixed(2);refreshShareStatus()}
 function openItem(id=null){const item=id?getRows().find(r=>r.id===id):null;editId=item?.id||null;$('modalTitle').textContent=item?'Editar despesa':'Nova despesa';$('modalEyebrow').textContent=dateLabel(currentMonth).toUpperCase();$('itemName').value=item?.name||'';$('itemDay').value=item?.day||'';$('itemTotal').value=Number(item?.total||0).toFixed(2);$('itemOtavio').value=Number(item?.otavio||0).toFixed(2);$('itemGiu').value=Number(item?.giu||0).toFixed(2);$('itemStatusOt').value=item?.statusOtavio==='isento'?'pendente':item?.statusOtavio||'pendente';$('itemStatusGiu').value=item?.statusGiu==='isento'?'pendente':item?.statusGiu||'pendente';$('itemPayment').value=item?.payment||'';$('itemRecurring').checked=item?.recurring??true;$('deleteItemBtn').classList.toggle('hidden',!item);document.querySelectorAll('[data-split]').forEach(x=>x.classList.remove('active'));$('modalOverlay').classList.remove('hidden');refreshShareStatus();$('itemName').focus()}
 function closeModal(){$('modalOverlay').classList.add('hidden')}
-function saveItem(evt){evt.preventDefault();const total=Math.max(0,cents($('itemTotal').value)),ot=Math.max(0,Math.min(total,cents($('itemOtavio').value))),gi=total-ot;if(!$('itemName').value.trim()){toast('Informe a descrição.');return;}const day=Number($('itemDay').value||0);if(day!==0&&(day<1||day>31)){toast('O vencimento deve estar entre 1 e 31.');return;}if(!editId&&getRows().length>=400){toast('Limite de 400 despesas por mês atingido.');return;}const row={id:editId||`new-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:$('itemName').value.trim(),day,dayLabel:'',total:total/100,otavio:ot/100,giu:gi/100,statusOtavio:ot>0?$('itemStatusOt').value:'isento',statusGiu:gi>0?$('itemStatusGiu').value:'isento',payment:$('itemPayment').value.trim(),note:'',recurring:$('itemRecurring').checked,inferredTotal:false};if(!data.months[currentMonth])data.months[currentMonth]=[];const idx=data.months[currentMonth].findIndex(r=>r.id===editId);if(idx>=0)data.months[currentMonth][idx]=row;else data.months[currentMonth].push(row);markDirty();closeModal();render();toast('Despesa salva com sucesso.')}
-function openMonthModal(){
- const[y,m]=currentMonth.split('-').map(Number),date=new Date(y,m,1);
+function saveItem(evt){evt.preventDefault();const total=Math.max(0,cents($('itemTotal').value)),ot=Math.max(0,Math.min(total,cents($('itemOtavio').value))),gi=total-ot;if(!$('itemName').value.trim()){toast('Informe a descrição.');return;}const day=Number($('itemDay').value||0);if(day!==0&&(day<1||day>31)){toast('O vencimento deve estar entre 1 e 31.');return;}if(!editId&&getRows().length>=400){toast('Limite de 400 despesas por mês atingido.');return;}const row={id:editId||`new-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:$('itemName').value.trim(),day,dayLabel:'',total:total/100,otavio:ot/100,giu:gi/100,statusOtavio:ot>0?$('itemStatusOt').value:'isento',statusGiu:gi>0?$('itemStatusGiu').value:'isento',payment:$('itemPayment').value.trim(),note:'',recurring:$('itemRecurring').checked,inferredTotal:false};const previous=editId?getRows().find(r=>r.id===editId):null;if(previous){row.originMonth=previous.originMonth||'';row.originId=previous.originId||''}if(!data.months[currentMonth])data.months[currentMonth]=[];const idx=data.months[currentMonth].findIndex(r=>r.id===editId);if(idx>=0)data.months[currentMonth][idx]=row;else data.months[currentMonth].push(row);markDirty();closeModal();render();toast('Despesa salva com sucesso.')}
+function openMonthModal(requested=null){
+ // A click event may be passed by the ordinary "Criar mês" button.
+ const key=typeof requested==='string'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(requested)?requested:null;
+ const[y,m]=(key||currentMonth).split('-').map(Number),date=key?new Date(y,m-1,1):new Date(y,m,1);
  $('newMonthNum').innerHTML=monthNames.map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');
  $('newMonthNum').value=String(date.getMonth()+1);
  $('newMonthYear').value=String(date.getFullYear());
@@ -165,36 +167,70 @@ function openMonthModal(){
 }
 function monthFromForm(){return dateKey(Number($('newMonthYear').value),Number($('newMonthNum').value))}
 function priorCalendarMonth(key){const [y,m]=key.split('-').map(Number),d=new Date(y,m-2,15);return dateKey(d.getFullYear(),d.getMonth()+1)}
+function normalizedExpenseName(name){return String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR')}
+// Match each existing account at most once. For new copies, provenance is exact;
+// older v9 copies fall back to description + due day, then unique description.
+// Amount is deliberately excluded: editing a value must not create a duplicate.
+function presentSourceIds(sourceRows,targetRows,sourceKey){
+ const used=new Set(),present=new Set();
+ const assign=(test)=>{for(const r of sourceRows){if(present.has(r.id))continue;const pos=targetRows.findIndex((t,i)=>!used.has(i)&&test(r,t));if(pos>=0){present.add(r.id);used.add(pos)}}};
+ assign((r,t)=>t.originMonth===sourceKey&&t.originId===r.id);
+ assign((r,t)=>normalizedExpenseName(r.name)===normalizedExpenseName(t.name)&&Number(r.day||0)===Number(t.day||0));
+ const sourceNames=new Map(),targetNames=new Map();
+ for(const r of sourceRows){const n=normalizedExpenseName(r.name);sourceNames.set(n,(sourceNames.get(n)||0)+1)}
+ for(const t of targetRows){const n=normalizedExpenseName(t.name);targetNames.set(n,(targetNames.get(n)||0)+1)}
+ assign((r,t)=>{const n=normalizedExpenseName(r.name);return n===normalizedExpenseName(t.name)&&sourceNames.get(n)===1&&targetNames.get(n)===1});
+ return present;
+}
 function renderCloneSelection(){
  const year=Number($('newMonthYear').value),m=Number($('newMonthNum').value);
- if(year<2020||year>2099||m<1||m>12){$('cloneList').innerHTML='<p class="clone-empty">Escolha um mês e ano válidos.</p>';$('cloneSourceInfo').textContent='';$('cloneSelectedCount').textContent='0 selecionadas';return;}
- const target=dateKey(year,m),source=priorCalendarMonth(target),items=[...getRows(source)].sort(sortByPayerAndDue);
- $('cloneSourceInfo').textContent=`Do mês anterior: ${dateLabel(source)}`;
- $('cloneList').innerHTML=items.length?items.map(r=>`<label class="clone-option"><input type="checkbox" data-clone-id="${esc(r.id)}" ${r.recurring?'checked':''}><span class="clone-day">${r.day?String(r.day).padStart(2,'0'):'—'}</span><span class="clone-name">${esc(r.name)}</span><strong class="clone-amount">${money(r.total)}</strong></label>`).join(''):'<p class="clone-empty">Nenhuma despesa encontrada no mês anterior. Você pode criar o mês vazio e adicionar contas avulsas depois.</p>';
- $('selectAllClone').disabled=!items.length;
- $('selectNoneClone').disabled=!items.length;
+ if(year<2020||year>2099||m<1||m>12){$('cloneList').innerHTML='<p class="clone-empty">Escolha um mês e ano válidos.</p>';$('cloneSourceInfo').textContent='';$('cloneSelectedCount').textContent='0 selecionadas';$('cloneSubmitBtn').disabled=true;return;}
+ const target=dateKey(year,m),exists=Object.hasOwn(data.months,target),source=priorCalendarMonth(target),items=[...getRows(source)].sort(sortByPayerAndDue);
+ const already=exists?presentSourceIds(items,getRows(target),source):new Set(),available=items.filter(r=>!already.has(r.id));
+ $('newMonthTitle').textContent=exists?'Completar mês':'Criar mês';
+ $('clonePickerTitle').textContent=exists?'Escolha as contas que faltam':'Escolha as contas para copiar';
+ $('cloneSubmitBtn').textContent=exists?'Adicionar selecionadas':'Criar mês';
+ $('cloneAvulsaBtn').classList.toggle('hidden',!exists);
+ $('cloneHint').textContent=exists?'Somente as contas selecionadas que ainda faltam serão adicionadas. Contas existentes não serão substituídas, mesmo se seus valores, vencimentos ou pagamentos tiverem sido alterados.':'Somente as contas marcadas serão copiadas. Os valores e vencimentos permanecem; situações voltam a pendente e os pagamentos antigos são limpos. Depois você pode adicionar contas avulsas.';
+ $('cloneSourceInfo').textContent=`Do mês anterior: ${dateLabel(source)}${exists?` · ${available.length} ${available.length===1?'disponível':'disponíveis'}, ${already.size} já no mês`:''}`;
+ $('cloneList').innerHTML=items.length?items.map(r=>{const has=already.has(r.id);return `<label class="clone-option ${has?'clone-existing':''}"><input type="checkbox" data-clone-id="${esc(r.id)}" ${has?'disabled':r.recurring?'checked':''}><span class="clone-day">${r.day?String(r.day).padStart(2,'0'):'—'}</span><span class="clone-name">${esc(r.name)}${has?'<small class="clone-already">Já no mês</small>':''}</span><strong class="clone-amount">${money(r.total)}</strong></label>`}).join(''):
+ (exists?'<p class="clone-empty">O mês anterior não tem despesas para copiar. Você ainda pode adicionar uma conta avulsa.</p>':'<p class="clone-empty">Nenhuma despesa encontrada no mês anterior. Você pode criar o mês vazio e adicionar contas avulsas depois.</p>');
+ $('selectAllClone').disabled=!available.length;
+ $('selectNoneClone').disabled=!available.length;
+ if(exists&&!available.length&&items.length){$('cloneSourceInfo').textContent=`Do mês anterior: ${dateLabel(source)} · Todas as contas já estão neste mês`}
  updateCloneCount();
 }
 function updateCloneCount(){
- const boxes=[...$('cloneList').querySelectorAll('[data-clone-id]')],count=boxes.filter(x=>x.checked).length;
- $('cloneSelectedCount').textContent=`${count} de ${boxes.length} selecionada${count===1?'':'s'}`;
+ const boxes=[...$('cloneList').querySelectorAll('[data-clone-id]:not(:disabled)')],count=boxes.filter(x=>x.checked).length;
+ $('cloneSelectedCount').textContent=`${count} de ${boxes.length} ${boxes.length===1?'disponível':'disponíveis'}`;
+ $('cloneSubmitBtn').disabled=Object.hasOwn(data.months,monthFromForm())&&count===0;
 }
+function cloneExpense(r,key,source){return {...r,
+ id:`${key}-${crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)}`,
+ statusOtavio:r.otavio>0?'pendente':'isento',statusGiu:r.giu>0?'pendente':'isento',
+ payment:'',note:'',inferredTotal:false,sourceSheet:'',originMonth:source,originId:r.id
+}}
 function createMonth(evt){
  evt.preventDefault();
  const key=monthFromForm();
  if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(key)){toast('Escolha um mês e ano válidos.');return;}
- if(Object.hasOwn(data.months,key)){
-  currentMonth=key;$('monthModal').classList.add('hidden');setView('contas');
-  toast('Este mês já existe. Use Nova despesa para adicionar contas avulsas.');return;
- }
- const source=priorCalendarMonth(key),selected=new Set([...$('cloneList').querySelectorAll('input[data-clone-id]:checked')].map(x=>x.dataset.cloneId));
- const rows=getRows(source).filter(r=>selected.has(r.id)).map(r=>({...r,
-  id:`${key}-${crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)}`,
-  statusOtavio:r.otavio>0?'pendente':'isento',statusGiu:r.giu>0?'pendente':'isento',
-  payment:'',note:'',inferredTotal:false,sourceSheet:''
- }));
- data.months[key]=rows;currentMonth=key;$('monthModal').classList.add('hidden');
- markDirty();setView('contas');toast(`Mês criado com ${rows.length} despesas. Adicione avulsas quando quiser.`);
+ const existed=Object.hasOwn(data.months,key),source=priorCalendarMonth(key),from=getRows(source);
+ const checked=new Set([...$('cloneList').querySelectorAll('input[data-clone-id]:checked:not(:disabled)')].map(x=>x.dataset.cloneId));
+ // Revalidate duplicates at save time, not only when the modal was first opened.
+ const present=existed?presentSourceIds(from,getRows(key),source):new Set();
+ const insert=from.filter(r=>checked.has(r.id)&&!present.has(r.id)).map(r=>cloneExpense(r,key,source));
+ if(existed&&!insert.length){toast('Nenhuma conta nova selecionada. As existentes foram preservadas.');renderCloneSelection();return;}
+ if(getRows(key).length+insert.length>400){toast('Limite de 400 despesas por mês atingido.');return;}
+ if(!existed)data.months[key]=[];
+ data.months[key].push(...insert);
+ currentMonth=key;selectedIds.clear();selectionMonth=key;$('monthModal').classList.add('hidden');
+ markDirty();setView('contas');toast(existed?`${insert.length} despesa${insert.length===1?' adicionada':'s adicionadas'} em ${dateLabel(key)}. Nenhuma conta existente foi alterada.`:`Mês criado com ${insert.length} despesas. Adicione avulsas quando quiser.`);
+}
+function addAvulsaFromMonthModal(){
+ const key=monthFromForm();
+ if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(key))return;
+ currentMonth=key;selectedIds.clear();selectionMonth=key;$('monthModal').classList.add('hidden');
+ setView('contas');openItem();
 }
 function exportJson(){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'});download(blob,'FinancePY_Backup_'+currentMonth+'.json')}
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
@@ -212,7 +248,7 @@ function setup(){
  document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
  $('addItemTop').addEventListener('click',()=>openItem());
  for(const btn of document.querySelectorAll('[data-add-inline]'))btn.addEventListener('click',()=>openItem());
- document.querySelectorAll('[data-delete-selected]').forEach(btn=>btn.addEventListener('click',deleteSelected));$('prevMonth').addEventListener('click',()=>shiftMonth(-1));$('nextMonth').addEventListener('click',()=>shiftMonth(1));$('monthPickerBtn').addEventListener('click',openMonthModal);$('createMonthBtn').addEventListener('click',openMonthModal);
+ document.querySelectorAll('[data-delete-selected]').forEach(btn=>btn.addEventListener('click',deleteSelected));$('prevMonth').addEventListener('click',()=>shiftMonth(-1));$('nextMonth').addEventListener('click',()=>shiftMonth(1));$('monthPickerBtn').addEventListener('click',openMonthModal);$('createMonthBtn').addEventListener('click',openMonthModal);$('completeMonthBtn').addEventListener('click',()=>openMonthModal(currentMonth));
  document.addEventListener('click',evt=>{const edit=evt.target.closest('[data-edit-id]');if(edit){openItem(edit.dataset.editId);return}const goto=evt.target.closest('[data-goto]');if(goto){currentMonth=goto.dataset.goto;setView('contas');return}const action=evt.target.closest('[data-action]');if(action){action.dataset.action==='add'?openItem():openMonthModal()}});
  document.addEventListener('change',evt=>{
   const box=evt.target.closest('input[data-select-id]');if(box){setCheckedItem(box.dataset.selectId,box.checked);return}
@@ -226,8 +262,8 @@ function setup(){
  for(const b of document.querySelectorAll('[data-split]'))b.addEventListener('click',()=>setSplitPreset(b.dataset.split));$('itemTotal').addEventListener('input',onTotalChange);$('itemOtavio').addEventListener('input',()=>syncShare('otavio'));$('itemGiu').addEventListener('input',()=>syncShare('giu'));
  $('newMonthNum').addEventListener('change',renderCloneSelection);
  $('newMonthYear').addEventListener('change',renderCloneSelection);
- $('selectAllClone').addEventListener('click',()=>{$('cloneList').querySelectorAll('[data-clone-id]').forEach(x=>x.checked=true);updateCloneCount()});
- $('selectNoneClone').addEventListener('click',()=>{$('cloneList').querySelectorAll('[data-clone-id]').forEach(x=>x.checked=false);updateCloneCount()});
+ $('selectAllClone').addEventListener('click',()=>{$('cloneList').querySelectorAll('[data-clone-id]:not(:disabled)').forEach(x=>x.checked=true);updateCloneCount()});
+ $('selectNoneClone').addEventListener('click',()=>{$('cloneList').querySelectorAll('[data-clone-id]:not(:disabled)').forEach(x=>x.checked=false);updateCloneCount()});$('cloneAvulsaBtn').addEventListener('click',addAvulsaFromMonthModal);
  $('monthModalClose').addEventListener('click',()=>$('monthModal').classList.add('hidden'));$('monthModal').addEventListener('click',e=>{if(e.target===$('monthModal'))$('monthModal').classList.add('hidden')});$('newMonthForm').addEventListener('submit',createMonth);
  $('exportBtn').addEventListener('click',exportJson);$('csvBtn').addEventListener('click',exportCsv);$('importBtn').addEventListener('click',()=>$('importFile').click());$('importFile').addEventListener('change',e=>importJson(e.target.files[0]));$('recurringBtn').addEventListener('click',openMonthModal);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();$('monthModal').classList.add('hidden')}});
