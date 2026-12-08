@@ -16,7 +16,8 @@ const statusLabels={pago:'Pago',pendente:'Pendente',atrasado:'Atrasado',cancelad
 const today=new Date();
 let data={schema:1,months:{}};
 let currentMonth='2026-10',view='dashboard',editId=null,historyYear=2026,revision=0;
-let saveTimeout=null,saving=false,mutation=0,saveTrigger=0,toastTimeout=null,activeSourceMonth=null;
+let saveTimeout=null,saving=false,mutation=0,saveTrigger=0,toastTimeout=null;
+let selectedIds=new Set(),selectionMonth=currentMonth;
 const stateKey='foz-finance-v1';
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('toast').classList.add('hidden'),3800)}
 function syncStatus(label,color='ok'){$('syncLabel').textContent=label;$('syncDot').className=`sync-dot ${color}`}
@@ -36,10 +37,55 @@ function sanitize(input){
  return output;
 }
 function getRows(key=currentMonth){return data.months[key]||[]}
+function ensureSelectionMonth(){if(selectionMonth!==currentMonth){selectedIds.clear();selectionMonth=currentMonth}}
+function currentVisibleCheckboxes(table){return [...table.querySelectorAll('input[data-select-id]')]}
+function refreshBulkSelection(){
+ ensureSelectionMonth();
+ for(const scope of ['dashboard','accounts']){
+  const table=$(scope==='dashboard'?'dashboardRows':'accountsRows');
+  const inputs=currentVisibleCheckboxes(table);
+  inputs.forEach(box=>{box.checked=selectedIds.has(box.dataset.selectId);box.closest('tr')?.classList.toggle('row-selected',box.checked)});
+  const master=table.querySelector('[data-select-all]');
+  if(master){const count=inputs.filter(b=>b.checked).length;master.checked=inputs.length>0&&count===inputs.length;master.indeterminate=count>0&&count<inputs.length}
+  const bar=$(scope==='dashboard'?'dashboardSelection':'accountsSelection');
+  const countEl=bar.querySelector('[data-selection-count]');
+  const remove=bar.querySelector('[data-delete-selected]');
+  const n=selectedIds.size;
+  countEl.textContent=n?`${n} selecionada${n===1?'':'s'}`:'Selecione as despesas para excluir';
+  remove.disabled=n===0;
+  remove.querySelector('span').textContent=n?`Excluir ${n}`:'Excluir selecionadas';
+ }
+}
+function setCheckedItem(id,checked){
+ ensureSelectionMonth();
+ if(!getRows().some(r=>r.id===id))return;
+ if(checked)selectedIds.add(id);else selectedIds.delete(id);
+ refreshBulkSelection();
+}
+function selectVisibleRows(master){
+ ensureSelectionMonth();
+ const table=master.closest('.table-wrap');
+ if(!table)return;
+ for(const box of currentVisibleCheckboxes(table)){
+  if(master.checked)selectedIds.add(box.dataset.selectId);else selectedIds.delete(box.dataset.selectId);
+ }
+ refreshBulkSelection();
+}
+function deleteSelected(){
+ ensureSelectionMonth();
+ const ids=new Set(getRows().filter(r=>selectedIds.has(r.id)).map(r=>r.id));
+ if(!ids.size)return;
+ const n=ids.size;
+ if(!confirm(`Excluir ${n} despesa${n===1?'':'s'} de ${dateLabel(currentMonth)}?\n\nEsta ação afeta somente este mês e não altera outros meses.`))return;
+ data.months[currentMonth]=getRows().filter(r=>!ids.has(r.id));
+ selectedIds.clear();markDirty();render();toast(`${n} despesa${n===1?' excluída':'s excluídas'} deste mês.`);
+}
+
 function lastMonth(){return Object.keys(data.months).sort().at(-1)||dateKey(today.getFullYear(),today.getMonth()+1)}
 function setView(target){view=target;for(const b of document.querySelectorAll('[data-view]'))b.classList.toggle('is-active',b.dataset.view===view);for(const name of ['dashboard','contas','historico','config'])$(`${name}View`).classList.toggle('hidden',name!==view);const titles={dashboard:['Visão geral','As contas da casa em um só lugar.'],contas:['Contas do mês','Gerencie cada vencimento, valor e pagamento.'],historico:['Histórico anual','Evolução dos gastos ao longo do tempo.'],config:['Dados e backup','Importação, segurança e exportação dos registros.']};$('pageTitle').textContent=titles[view][0];$('pageSubtitle').textContent=titles[view][1];$('crumb').textContent=titles[view][0];render()}
 function getMetric(rows){let total=0,ot=0,gi=0,paid=0,pending=0,paidOt=0,paidGi=0,warnings=0;for(const r of rows){total+=r.total;ot+=r.otavio;gi+=r.giu;const po=r.statusOtavio==='pago'?r.otavio:0,pg=r.statusGiu==='pago'?r.giu:0;paid+=po+pg;paidOt+=po;paidGi+=pg;pending+=(r.statusOtavio==='pendente'||r.statusOtavio==='atrasado'?r.otavio:0)+(r.statusGiu==='pendente'||r.statusGiu==='atrasado'?r.giu:0);if(Math.abs(cents(r.total)-cents(r.otavio)-cents(r.giu))>2)warnings++}return{total:round(total),ot:round(ot),gi:round(gi),paid:round(paid),pending:round(pending),paidOt:round(paidOt),paidGi:round(paidGi),warnings}}
 function render(){
+ ensureSelectionMonth();
  $('displayMonth').textContent=dateLabel(currentMonth);$('monthIndicator').textContent=`${getRows().length} despesas`;
  if(view==='dashboard')renderDashboard(); if(view==='contas')renderAccounts();if(view==='historico')renderHistory();
 }
@@ -48,7 +94,7 @@ function renderDashboard(){const rows=getRows(),m=getMetric(rows);$('kpiTotal').
  const next=nearestPending(rows);$('kpiNext').textContent=next?`Dia ${String(next.day).padStart(2,'0')}`:'—';$('kpiNextDesc').textContent=next?next.name:'Nenhum vencimento pendente';
  $('otTotal').textContent=money(m.ot);$('giuTotal').textContent=money(m.gi);$('otPaid').textContent=`Pago: ${money(m.paidOt)}`;$('giuPaid').textContent=`Pago: ${money(m.paidGi)}`;const mx=Math.max(m.ot,m.gi,1);$('otBar').style.width=`${100*m.ot/mx}%`;$('giuBar').style.width=`${100*m.gi/mx}%`;$('splitWarning').textContent=m.warnings?`${m.warnings} rateio(s) do Excel têm divergência histórica. Clique em Editar para corrigir.`:'Divisão atualizada automaticamente conforme os valores de cada pessoa.';
  const y=Number(currentMonth.slice(0,4)),month=Number(currentMonth.slice(5)),last=[];for(let off=5;off>=0;off--){const d=new Date(y,month-1-off,15);const key=dateKey(d.getFullYear(),d.getMonth()+1);last.push({key,name:moShort[d.getMonth()],sum:getMetric(getRows(key)).total})}renderMonthlyChart(last);
- const visible=[...rows].sort(sortByPayerAndDue);$('dashboardRows').innerHTML=visible.length?tableHtml(visible):emptyHtml();$('dashboardCount').textContent=`${visible.length} ${visible.length===1?'despesa':'despesas'}`;$('dashboardFooter').innerHTML=visible.length?`<span class="footer-count">Exibindo todas as ${visible.length} despesas deste mês</span><div class="footer-totals"><div class="footer-total-row"><span>Total</span><strong>${money(m.total)}</strong></div><div class="footer-total-row"><span>Otávio</span><strong>${money(m.ot)}</strong></div><div class="footer-total-row"><span>Giu</span><strong>${money(m.gi)}</strong></div></div>`:'';
+ const visible=[...rows].sort(sortByPayerAndDue);$('dashboardRows').innerHTML=visible.length?tableHtml(visible):emptyHtml();$('dashboardCount').textContent=`${visible.length} ${visible.length===1?'despesa':'despesas'}`;$('dashboardFooter').innerHTML=visible.length?`<span class="footer-count">Exibindo todas as ${visible.length} despesas deste mês</span><div class="footer-totals"><div class="footer-total-row"><span>Total</span><strong>${money(m.total)}</strong></div><div class="footer-total-row"><span>Otávio</span><strong>${money(m.ot)}</strong></div><div class="footer-total-row"><span>Giu</span><strong>${money(m.gi)}</strong></div></div>`:'';refreshBulkSelection();
 }
 // CSP-safe chart: style attributes interpolated into innerHTML are blocked by
 // the Worker's `style-src 'self'` policy. CSSOM assignments below are permitted.
@@ -94,9 +140,9 @@ function sortDue(a,b){return(a.day||32)-(b.day||32)||a.name.localeCompare(b.name
 function payerGroup(r){const ot=cents(r.otavio)>0,gi=cents(r.giu)>0;return ot&&!gi?1:gi&&!ot?2:0}
 function sortByPayerAndDue(a,b){return payerGroup(a)-payerGroup(b)||sortDue(a,b)}
 function statusSelect(r,person){const key=person==='otavio'?'statusOtavio':'statusGiu';const amount=r[person];return `<select aria-label="Situação ${person} para ${esc(r.name)}" data-status-person="${person}" data-id="${esc(r.id)}" class="status-select ${esc(amount? r[key]:'isento')}" ${amount<=0?'disabled':''}>${Object.keys(statusLabels).filter(s=>s!=='isento'||amount<=0).map(s=>`<option ${r[key]===s||s==='isento'&&amount<=0?'selected':''} value="${s}">${statusLabels[s]}</option>`).join('')}</select>`}
-function tableHtml(rows){return `<div class="table-wrap"><table class="account-table"><thead><tr><th>Venc.</th><th>Despesa</th><th class="right">Valor total</th><th class="right">Otávio</th><th>Situação</th><th class="right">Giu</th><th>Situação</th><th></th></tr></thead><tbody>${rows.map((r,i)=>`<tr${i>0&&payerGroup(rows[i-1])!==payerGroup(r)?' class="payer-separator"':''}><td class="date">${r.day?String(r.day).padStart(2,'0'):'—'}</td><td class="name">${esc(r.name)}${Math.abs(cents(r.total)-cents(r.otavio)-cents(r.giu))>2?'<span class="diff-alert">Rateio antigo divergente</span>':''}</td><td class="right amount">${money(r.total)}</td><td class="right person-money">${money(r.otavio)}</td><td>${statusSelect(r,'otavio')}</td><td class="right person-money">${money(r.giu)}</td><td>${statusSelect(r,'giu')}</td><td><button class="edit-btn" data-edit-id="${esc(r.id)}"><svg class="ui-icon " aria-hidden="true" focusable="false"><use href="#ic-edit"></use></svg> Editar</button></td></tr>`).join('')}</tbody></table></div>`}
+function tableHtml(rows){return `<div class="table-wrap"><table class="account-table"><thead><tr><th class="selection-cell"><input type="checkbox" data-select-all aria-label="Selecionar todas as despesas exibidas" title="Selecionar todas"></th><th>Venc.</th><th>Despesa</th><th class="right">Valor total</th><th class="right">Otávio</th><th>Situação</th><th class="right">Giu</th><th>Situação</th><th></th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${[i>0&&payerGroup(rows[i-1])!==payerGroup(r)?'payer-separator':'',selectedIds.has(r.id)?'row-selected':''].filter(Boolean).join(' ')}"><td class="selection-cell"><input type="checkbox" data-select-id="${esc(r.id)}" aria-label="Selecionar ${esc(r.name)}" ${selectedIds.has(r.id)?'checked':''}></td><td class="date">${r.day?String(r.day).padStart(2,'0'):'—'}</td><td class="name">${esc(r.name)}${Math.abs(cents(r.total)-cents(r.otavio)-cents(r.giu))>2?'<span class="diff-alert">Rateio antigo divergente</span>':''}</td><td class="right amount">${money(r.total)}</td><td class="right person-money">${money(r.otavio)}</td><td>${statusSelect(r,'otavio')}</td><td class="right person-money">${money(r.giu)}</td><td>${statusSelect(r,'giu')}</td><td><button class="edit-btn" data-edit-id="${esc(r.id)}"><svg class="ui-icon " aria-hidden="true" focusable="false"><use href="#ic-edit"></use></svg> Editar</button></td></tr>`).join('')}</tbody></table></div>`}
 function emptyHtml(){return `<div class="empty-state"><b>Nenhuma despesa neste mês</b><p>Você pode cadastrar a primeira despesa ou criar o mês copiando contas recorrentes.</p><button data-action="add" class="primary-btn"><svg class="ui-icon " aria-hidden="true" focusable="false"><use href="#ic-plus"></use></svg> Adicionar despesa</button> <button data-action="create" class="soft-btn">Criar mês</button></div>`}
-function renderAccounts(){const search=$('searchBox').value.trim().toLocaleLowerCase('pt-BR');const stat=$('statusFilter').value;const list=getRows().filter(r=>r.name.toLocaleLowerCase('pt-BR').includes(search)&& (stat==='all'||r.statusOtavio===stat||r.statusGiu===stat)).sort(sortByPayerAndDue);$('accountsRows').innerHTML=list.length?tableHtml(list):emptyHtml();const metrics=getMetric(list);$('accountsFooter').innerHTML=`<span class="footer-count">${list.length} lançamento(s)</span><div class="footer-totals"><div class="footer-total-row"><span>Total</span><strong>${money(metrics.total)}</strong></div><div class="footer-total-row"><span>Otávio</span><strong>${money(metrics.ot)}</strong></div><div class="footer-total-row"><span>Giu</span><strong>${money(metrics.gi)}</strong></div></div>`}
+function renderAccounts(){const search=$('searchBox').value.trim().toLocaleLowerCase('pt-BR');const stat=$('statusFilter').value;const list=getRows().filter(r=>r.name.toLocaleLowerCase('pt-BR').includes(search)&& (stat==='all'||r.statusOtavio===stat||r.statusGiu===stat)).sort(sortByPayerAndDue);$('accountsRows').innerHTML=list.length?tableHtml(list):emptyHtml();const metrics=getMetric(list);$('accountsFooter').innerHTML=`<span class="footer-count">${list.length} lançamento(s)</span><div class="footer-totals"><div class="footer-total-row"><span>Total</span><strong>${money(metrics.total)}</strong></div><div class="footer-total-row"><span>Otávio</span><strong>${money(metrics.ot)}</strong></div><div class="footer-total-row"><span>Giu</span><strong>${money(metrics.gi)}</strong></div></div>`;refreshBulkSelection()}
 function renderHistory(){const years=[...new Set(Object.keys(data.months).map(s=>Number(s.slice(0,4))).concat([Number(currentMonth.slice(0,4))]))].sort((a,b)=>b-a);if(!years.includes(historyYear))historyYear=years[0]||2026;$('historyYear').innerHTML=years.map(y=>`<option value="${y}" ${y===historyYear?'selected':''}>${y}</option>`).join('');const months=Array.from({length:12},(_,i)=>({m:i+1,key:dateKey(historyYear,i+1),label:monthNames[i],metric:getMetric(getRows(dateKey(historyYear,i+1)))}));const annual=months.reduce((sum,x)=>sum+x.metric.total,0);const active=months.filter(m=>getRows(m.key).length);$('yearSummary').innerHTML=`<div class="year-stat"><small>Despesa anual</small><strong>${money(annual)}</strong></div><div class="year-stat"><small>Média mensal (meses registrados)</small><strong>${money(active.length?annual/active.length:0)}</strong></div><div class="year-stat"><small>Meses com lançamentos</small><strong>${active.length} / 12</strong></div>`;$('historyRows').innerHTML=months.map(m=>`<div class="history-item"><strong>${m.label}</strong><span>${money(m.metric.total)}</span><span class="muted">${getRows(m.key).length} conta(s)</span><button class="edit-btn" data-goto="${m.key}">Abrir</button></div>`).join('')}
 function markDirty(){mutation++;syncStatus(DEMO?'Salvo neste navegador':'Salvando…',DEMO?'ok':'');if(DEMO){localStorage.setItem(stateKey,JSON.stringify(data));return;}clearTimeout(saveTimeout);saveTimeout=setTimeout(persist,430)}
 async function persist(){if(DEMO)return;if(saving){return}saving=true;const stamp=mutation;const copy=JSON.stringify(data);try{const response=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({revision,state:JSON.parse(copy)})});if(response.status===409){syncStatus('Conflito entre dispositivos','bad');toast('Outro dispositivo alterou os dados. Exporte um backup antes de atualizar a página.');return}if(response.status===401){showLogin();return}if(!response.ok)throw Error(`Erro ${response.status}`);const body=await response.json();revision=body.revision;if(mutation===stamp){syncStatus('Sincronizado na nuvem');}else{syncStatus('Salvando…')}}catch(e){console.error(e);syncStatus('Falha ao sincronizar','bad');toast('Não foi possível salvar na nuvem. Verifique a conexão.')}finally{saving=false;if(mutation!==stamp && $('syncDot').classList.contains('ok')===false){setTimeout(persist,350)}}}
@@ -108,14 +154,52 @@ function syncShare(changed){const total=Math.max(0,cents($('itemTotal').value)),
 function onTotalChange(){const newTotal=Math.max(0,cents($('itemTotal').value));const oldTotal=cents($('itemOtavio').value)+cents($('itemGiu').value);const prevOt=cents($('itemOtavio').value);let ot;if(oldTotal<=0)ot=Math.floor(newTotal/2);else if(prevOt<=0)ot=0;else if(prevOt===oldTotal)ot=newTotal;else ot=Math.round(newTotal*prevOt/oldTotal);$('itemOtavio').value=(ot/100).toFixed(2);$('itemGiu').value=((newTotal-ot)/100).toFixed(2);refreshShareStatus()}
 function openItem(id=null){const item=id?getRows().find(r=>r.id===id):null;editId=item?.id||null;$('modalTitle').textContent=item?'Editar despesa':'Nova despesa';$('modalEyebrow').textContent=dateLabel(currentMonth).toUpperCase();$('itemName').value=item?.name||'';$('itemDay').value=item?.day||'';$('itemTotal').value=Number(item?.total||0).toFixed(2);$('itemOtavio').value=Number(item?.otavio||0).toFixed(2);$('itemGiu').value=Number(item?.giu||0).toFixed(2);$('itemStatusOt').value=item?.statusOtavio==='isento'?'pendente':item?.statusOtavio||'pendente';$('itemStatusGiu').value=item?.statusGiu==='isento'?'pendente':item?.statusGiu||'pendente';$('itemPayment').value=item?.payment||'';$('itemRecurring').checked=item?.recurring??true;$('deleteItemBtn').classList.toggle('hidden',!item);document.querySelectorAll('[data-split]').forEach(x=>x.classList.remove('active'));$('modalOverlay').classList.remove('hidden');refreshShareStatus();$('itemName').focus()}
 function closeModal(){$('modalOverlay').classList.add('hidden')}
-function saveItem(evt){evt.preventDefault();const total=Math.max(0,cents($('itemTotal').value)),ot=Math.max(0,Math.min(total,cents($('itemOtavio').value))),gi=total-ot;if(!$('itemName').value.trim()){toast('Informe a descrição.');return;}const day=Number($('itemDay').value||0);if(day!==0&&(day<1||day>31)){toast('O vencimento deve estar entre 1 e 31.');return;}const row={id:editId||`new-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:$('itemName').value.trim(),day,dayLabel:'',total:total/100,otavio:ot/100,giu:gi/100,statusOtavio:ot>0?$('itemStatusOt').value:'isento',statusGiu:gi>0?$('itemStatusGiu').value:'isento',payment:$('itemPayment').value.trim(),note:'',recurring:$('itemRecurring').checked,inferredTotal:false};if(!data.months[currentMonth])data.months[currentMonth]=[];const idx=data.months[currentMonth].findIndex(r=>r.id===editId);if(idx>=0)data.months[currentMonth][idx]=row;else data.months[currentMonth].push(row);markDirty();closeModal();render();toast('Despesa salva com sucesso.')}
-function openMonthModal(){const[y,m]=currentMonth.split('-').map(Number),date=new Date(y,m,1);$('newMonthNum').innerHTML=monthNames.map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');$('newMonthNum').value=String(date.getMonth()+1);$('newMonthYear').value=String(date.getFullYear());$('cloneItems').checked=true;$('cloneAllItems').checked=false;$('monthModal').classList.remove('hidden')}
-function cloneFromLatest(target){const keys=Object.keys(data.months).filter(k=>k<target && data.months[k].length).sort();return keys.at(-1)||null}
-function createMonth(evt){evt.preventDefault();const key=dateKey(Number($('newMonthYear').value),Number($('newMonthNum').value));if(data.months[key]){currentMonth=key;$('monthModal').classList.add('hidden');render();toast('Este mês já existe.');return}let rows=[];if($('cloneItems').checked){const source=cloneFromLatest(key);if(source){activeSourceMonth=source;rows=getRows(source).filter(r=>$('cloneAllItems').checked||r.recurring).map(r=>({ ...r,id:`${key}-${r.id}-${Math.random().toString(36).slice(2,6)}`,statusOtavio:r.otavio>0?'pendente':'isento',statusGiu:r.giu>0?'pendente':'isento',payment:'',note:'',inferredTotal:false,sourceSheet:''}));}}data.months[key]=rows;currentMonth=key;$('monthModal').classList.add('hidden');markDirty();setView('contas');toast(`Mês criado com ${rows.length} despesas.`)}
+function saveItem(evt){evt.preventDefault();const total=Math.max(0,cents($('itemTotal').value)),ot=Math.max(0,Math.min(total,cents($('itemOtavio').value))),gi=total-ot;if(!$('itemName').value.trim()){toast('Informe a descrição.');return;}const day=Number($('itemDay').value||0);if(day!==0&&(day<1||day>31)){toast('O vencimento deve estar entre 1 e 31.');return;}if(!editId&&getRows().length>=400){toast('Limite de 400 despesas por mês atingido.');return;}const row={id:editId||`new-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:$('itemName').value.trim(),day,dayLabel:'',total:total/100,otavio:ot/100,giu:gi/100,statusOtavio:ot>0?$('itemStatusOt').value:'isento',statusGiu:gi>0?$('itemStatusGiu').value:'isento',payment:$('itemPayment').value.trim(),note:'',recurring:$('itemRecurring').checked,inferredTotal:false};if(!data.months[currentMonth])data.months[currentMonth]=[];const idx=data.months[currentMonth].findIndex(r=>r.id===editId);if(idx>=0)data.months[currentMonth][idx]=row;else data.months[currentMonth].push(row);markDirty();closeModal();render();toast('Despesa salva com sucesso.')}
+function openMonthModal(){
+ const[y,m]=currentMonth.split('-').map(Number),date=new Date(y,m,1);
+ $('newMonthNum').innerHTML=monthNames.map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');
+ $('newMonthNum').value=String(date.getMonth()+1);
+ $('newMonthYear').value=String(date.getFullYear());
+ $('monthModal').classList.remove('hidden');
+ renderCloneSelection();
+}
+function monthFromForm(){return dateKey(Number($('newMonthYear').value),Number($('newMonthNum').value))}
+function priorCalendarMonth(key){const [y,m]=key.split('-').map(Number),d=new Date(y,m-2,15);return dateKey(d.getFullYear(),d.getMonth()+1)}
+function renderCloneSelection(){
+ const year=Number($('newMonthYear').value),m=Number($('newMonthNum').value);
+ if(year<2020||year>2099||m<1||m>12){$('cloneList').innerHTML='<p class="clone-empty">Escolha um mês e ano válidos.</p>';$('cloneSourceInfo').textContent='';$('cloneSelectedCount').textContent='0 selecionadas';return;}
+ const target=dateKey(year,m),source=priorCalendarMonth(target),items=[...getRows(source)].sort(sortByPayerAndDue);
+ $('cloneSourceInfo').textContent=`Do mês anterior: ${dateLabel(source)}`;
+ $('cloneList').innerHTML=items.length?items.map(r=>`<label class="clone-option"><input type="checkbox" data-clone-id="${esc(r.id)}" ${r.recurring?'checked':''}><span class="clone-day">${r.day?String(r.day).padStart(2,'0'):'—'}</span><span class="clone-name">${esc(r.name)}</span><strong class="clone-amount">${money(r.total)}</strong></label>`).join(''):'<p class="clone-empty">Nenhuma despesa encontrada no mês anterior. Você pode criar o mês vazio e adicionar contas avulsas depois.</p>';
+ $('selectAllClone').disabled=!items.length;
+ $('selectNoneClone').disabled=!items.length;
+ updateCloneCount();
+}
+function updateCloneCount(){
+ const boxes=[...$('cloneList').querySelectorAll('[data-clone-id]')],count=boxes.filter(x=>x.checked).length;
+ $('cloneSelectedCount').textContent=`${count} de ${boxes.length} selecionada${count===1?'':'s'}`;
+}
+function createMonth(evt){
+ evt.preventDefault();
+ const key=monthFromForm();
+ if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(key)){toast('Escolha um mês e ano válidos.');return;}
+ if(Object.hasOwn(data.months,key)){
+  currentMonth=key;$('monthModal').classList.add('hidden');setView('contas');
+  toast('Este mês já existe. Use Nova despesa para adicionar contas avulsas.');return;
+ }
+ const source=priorCalendarMonth(key),selected=new Set([...$('cloneList').querySelectorAll('input[data-clone-id]:checked')].map(x=>x.dataset.cloneId));
+ const rows=getRows(source).filter(r=>selected.has(r.id)).map(r=>({...r,
+  id:`${key}-${crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)}`,
+  statusOtavio:r.otavio>0?'pendente':'isento',statusGiu:r.giu>0?'pendente':'isento',
+  payment:'',note:'',inferredTotal:false,sourceSheet:''
+ }));
+ data.months[key]=rows;currentMonth=key;$('monthModal').classList.add('hidden');
+ markDirty();setView('contas');toast(`Mês criado com ${rows.length} despesas. Adicione avulsas quando quiser.`);
+}
 function exportJson(){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'});download(blob,'FinancePY_Backup_'+currentMonth+'.json')}
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 function exportCsv(){const fields=['Vencimento','Despesa','Valor total','Otavio','Situacao Otavio','Giu','Situacao Giu','Pagamento','Recorrente'];const encode=v=>'"'+String(v??'').replaceAll('"','""')+'"';const raw=[fields,...getRows().map(r=>[r.day||r.dayLabel||'',r.name,r.total,r.otavio,r.statusOtavio,r.giu,r.statusGiu,r.payment,r.recurring?'Sim':'Não'])].map(row=>row.map(encode).join(';')).join('\r\n');download(new Blob(['\ufeff'+raw],{type:'text/csv;charset=utf-8'}),`FinancePY_${currentMonth}.csv`)}
-async function importJson(file){if(!file)return;try{if(file.size>5_000_000)throw Error('Arquivo maior que 5 MB.');const parsed=sanitize(JSON.parse(await file.text()));const n=Object.values(parsed.months).reduce((a,rows)=>a+rows.length,0);if(!confirm(`Importar ${n} despesas de ${Object.keys(parsed.months).length} meses? Isso SUBSTITUIRÁ os registros atuais. Exporte um backup antes, se necessário.`))return;data=parsed;currentMonth=lastMonth();markDirty();setView('dashboard');toast(`Importação concluída: ${n} despesas.`)}catch(err){toast(`Erro na importação: ${err.message}`)}finally{$('importFile').value=''}}
+async function importJson(file){if(!file)return;try{if(file.size>5_000_000)throw Error('Arquivo maior que 5 MB.');const parsed=sanitize(JSON.parse(await file.text()));const n=Object.values(parsed.months).reduce((a,rows)=>a+rows.length,0);if(!confirm(`Importar ${n} despesas de ${Object.keys(parsed.months).length} meses? Isso SUBSTITUIRÁ os registros atuais. Exporte um backup antes, se necessário.`))return;data=parsed;currentMonth=lastMonth();selectedIds.clear();selectionMonth=currentMonth;markDirty();setView('dashboard');toast(`Importação concluída: ${n} despesas.`)}catch(err){toast(`Erro na importação: ${err.message}`)}finally{$('importFile').value=''}}
 function showLogin(){$('authScreen').classList.remove('hidden');$('appShell').classList.add('hidden');$('loginError').textContent='';$('loginMode').textContent=DEMO?'Demonstração local · seus dados ficam neste navegador.':'Conexão protegida · dados sincronizados entre aparelhos.'}
 function showApp(){$('authScreen').classList.add('hidden');$('appShell').classList.remove('hidden');setView('dashboard')}
 async function loadRemote(){const response=await fetch('/api/state',{credentials:'same-origin'});if(response.status===401){showLogin();return}if(!response.ok)throw Error('Não foi possível ler o banco de dados.');const state=await response.json();revision=state.revision||0;data=sanitize(state.state||{schema:1,months:{}});currentMonth=lastMonth();syncStatus('Sincronizado na nuvem');showApp()}
@@ -126,13 +210,24 @@ function setup(){
  setupChartAnimations();
  $('loginForm').addEventListener('submit',logIn);$('logoutBtn').addEventListener('click',logout);
  document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
- $('addItemTop').addEventListener('click',()=>openItem());$('prevMonth').addEventListener('click',()=>shiftMonth(-1));$('nextMonth').addEventListener('click',()=>shiftMonth(1));$('monthPickerBtn').addEventListener('click',openMonthModal);$('createMonthBtn').addEventListener('click',openMonthModal);
+ $('addItemTop').addEventListener('click',()=>openItem());
+ for(const btn of document.querySelectorAll('[data-add-inline]'))btn.addEventListener('click',()=>openItem());
+ document.querySelectorAll('[data-delete-selected]').forEach(btn=>btn.addEventListener('click',deleteSelected));$('prevMonth').addEventListener('click',()=>shiftMonth(-1));$('nextMonth').addEventListener('click',()=>shiftMonth(1));$('monthPickerBtn').addEventListener('click',openMonthModal);$('createMonthBtn').addEventListener('click',openMonthModal);
  document.addEventListener('click',evt=>{const edit=evt.target.closest('[data-edit-id]');if(edit){openItem(edit.dataset.editId);return}const goto=evt.target.closest('[data-goto]');if(goto){currentMonth=goto.dataset.goto;setView('contas');return}const action=evt.target.closest('[data-action]');if(action){action.dataset.action==='add'?openItem():openMonthModal()}});
- document.addEventListener('change',evt=>{const el=evt.target.closest('[data-status-person]');if(el)changeStatus(el.dataset.id,el.dataset.statusPerson,el.value)});
+ document.addEventListener('change',evt=>{
+  const box=evt.target.closest('input[data-select-id]');if(box){setCheckedItem(box.dataset.selectId,box.checked);return}
+  const all=evt.target.closest('input[data-select-all]');if(all){selectVisibleRows(all);return}
+  const clone=evt.target.closest('input[data-clone-id]');if(clone){updateCloneCount();return}
+  const el=evt.target.closest('[data-status-person]');if(el)changeStatus(el.dataset.id,el.dataset.statusPerson,el.value);
+ });
  $('searchBox').addEventListener('input',renderAccounts);$('statusFilter').addEventListener('change',renderAccounts);$('historyYear').addEventListener('change',e=>{historyYear=Number(e.target.value);renderHistory()});
  $('closeModal').addEventListener('click',closeModal);$('cancelItemBtn').addEventListener('click',closeModal);$('modalOverlay').addEventListener('click',e=>{if(e.target===$('modalOverlay'))closeModal()});$('itemForm').addEventListener('submit',saveItem);
- $('deleteItemBtn').addEventListener('click',()=>{if(!editId||!confirm('Excluir esta despesa somente deste mês?'))return;data.months[currentMonth]=getRows().filter(x=>x.id!==editId);markDirty();closeModal();render();toast('Despesa excluída deste mês.')});
+ $('deleteItemBtn').addEventListener('click',()=>{if(!editId||!confirm('Excluir esta despesa somente deste mês?'))return;data.months[currentMonth]=getRows().filter(x=>x.id!==editId);selectedIds.delete(editId);markDirty();closeModal();render();toast('Despesa excluída deste mês.')});
  for(const b of document.querySelectorAll('[data-split]'))b.addEventListener('click',()=>setSplitPreset(b.dataset.split));$('itemTotal').addEventListener('input',onTotalChange);$('itemOtavio').addEventListener('input',()=>syncShare('otavio'));$('itemGiu').addEventListener('input',()=>syncShare('giu'));
+ $('newMonthNum').addEventListener('change',renderCloneSelection);
+ $('newMonthYear').addEventListener('change',renderCloneSelection);
+ $('selectAllClone').addEventListener('click',()=>{$('cloneList').querySelectorAll('[data-clone-id]').forEach(x=>x.checked=true);updateCloneCount()});
+ $('selectNoneClone').addEventListener('click',()=>{$('cloneList').querySelectorAll('[data-clone-id]').forEach(x=>x.checked=false);updateCloneCount()});
  $('monthModalClose').addEventListener('click',()=>$('monthModal').classList.add('hidden'));$('monthModal').addEventListener('click',e=>{if(e.target===$('monthModal'))$('monthModal').classList.add('hidden')});$('newMonthForm').addEventListener('submit',createMonth);
  $('exportBtn').addEventListener('click',exportJson);$('csvBtn').addEventListener('click',exportCsv);$('importBtn').addEventListener('click',()=>$('importFile').click());$('importFile').addEventListener('change',e=>importJson(e.target.files[0]));$('recurringBtn').addEventListener('click',openMonthModal);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();$('monthModal').classList.add('hidden')}});

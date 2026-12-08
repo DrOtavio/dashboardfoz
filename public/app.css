@@ -220,3 +220,49 @@ input::placeholder {color:#7b9c87}
 .account-table tbody tr.payer-separator > td {
   border-top: 2px solid rgba(133, 177, 146, .46);
 }
+
+
+/* FinancePY v9 — seleção de contas, exclusão em lote e cópia guiada de mês */
+.selection-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 21px 13px;border-top:1px solid #31513e;border-bottom:1px solid #31513e;background:linear-gradient(100deg,#142d22,#10261e)}
+.selection-count{font-size:12px;color:#aac9b3;font-weight:650}
+.selection-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.selection-bar .soft-btn,.delete-selected-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:10px;min-height:36px;padding:8px 12px;font-size:12px;font-weight:750}
+.delete-selected-btn{color:#ffb6b9;border:1px solid #994747;background:linear-gradient(130deg,#562429,#392126);transition:background .2s,opacity .2s}
+.delete-selected-btn:not(:disabled):hover{background:#7b333a}
+.delete-selected-btn:disabled{opacity:.42;cursor:not-allowed}
+.selection-bar .ui-icon{width:15px;height:15px}
+.account-table .selection-cell{width:44px;min-width:44px;text-align:center;padding-left:10px;padding-right:8px}
+.account-table input[type="checkbox"],.clone-option input[type="checkbox"]{appearance:none;-webkit-appearance:none;display:inline-grid;place-items:center;width:18px;height:18px;margin:0;vertical-align:middle;border-radius:5px;border:1.5px solid #557a66;background:#0b241a;cursor:pointer;flex-shrink:0;box-shadow:inset 0 0 0 1px #ffffff05}
+.account-table input[type="checkbox"]:checked,.clone-option input[type="checkbox"]:checked{background:#36b779;border-color:#73e4a7}
+.account-table input[type="checkbox"]:checked::after,.clone-option input[type="checkbox"]:checked::after{content:"";width:9px;height:5px;transform:rotate(-45deg) translateY(-1px);border-left:2px solid #071a10;border-bottom:2px solid #071a10}
+.account-table input[type="checkbox"]:indeterminate{background:#36b779;border-color:#73e4a7}
+.account-table input[type="checkbox"]:indeterminate::after{content:"";width:9px;height:2px;background:#071a10}
+.account-table input[type="checkbox"]:focus-visible,.clone-option input[type="checkbox"]:focus-visible{outline:2px solid #8af2b9;outline-offset:3px}
+.account-table tr.row-selected td{background:#1c4430}
+.account-table tbody tr.row-selected:hover td{background:#255339}
+.clone-picker{margin-top:16px;border:1px solid #37654e;border-radius:14px;background:linear-gradient(145deg,#142e22,#10241c);overflow:hidden}
+.clone-picker-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 16px 10px}
+.clone-picker-head strong{font-size:14px;color:#edfff2}
+.clone-picker-head p{font-size:12px;color:#a9cbb3;margin:5px 0 0}
+.clone-count{font-size:11px;font-weight:750;color:#93dfb2;background:#22503a;padding:7px 9px;border-radius:9px;white-space:nowrap}
+.clone-controls{display:flex;gap:8px;padding:0 16px 12px}
+.clone-controls .soft-btn{padding:8px 10px;font-size:11px;flex:1}
+.clone-list{max-height:min(35dvh,320px);min-height:50px;overflow:auto;overscroll-behavior:contain;border-top:1px solid #355c47}
+.clone-option{display:flex;align-items:center;gap:11px;padding:11px 16px;border-bottom:1px solid #2f4c3b;cursor:pointer;transition:background .16s;font-size:12px}
+.clone-option:hover{background:#214331}
+.clone-option:last-child{border-bottom:0}
+.clone-day{font-size:12px;color:#a6c5b0;background:#1d3b2a;min-width:32px;text-align:center;padding:5px 3px;border-radius:7px;font-variant-numeric:tabular-nums}
+.clone-name{min-width:0;flex:1;color:#e6f5e8;overflow-wrap:anywhere}
+.clone-amount{font-variant-numeric:tabular-nums;color:#f3dc9f;font-weight:700;white-space:nowrap}
+.clone-empty{padding:18px;font-size:12px;line-height:1.6;color:#aac9b3;margin:0}
+@media(max-width:630px){
+ .selection-bar{padding:11px 14px;align-items:stretch}
+ .selection-count{width:100%;line-height:1.3}
+ .selection-actions{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .selection-actions button{width:100%;min-width:0;font-size:11px;padding:8px}
+ .account-table .selection-cell{min-width:39px;width:39px;padding-left:10px;padding-right:5px}
+ .clone-picker-head{padding:14px 12px 9px}
+ .clone-option{padding:12px 12px;gap:8px}
+ .clone-amount{font-size:11px}
+ .clone-controls{padding:0 12px 10px}
+}
